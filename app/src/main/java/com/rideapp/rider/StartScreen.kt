@@ -2,7 +2,6 @@ package com.rideapp.rider
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -27,12 +26,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -50,15 +51,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -82,7 +85,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,15 +107,15 @@ private val TextGray = Color(0xFF6A5A66)
 private val CardWhite = Color(0xFFFFFFFF)
 
 // ─────────────── Vehicle tuning (yahan se position/size badlo) ───────────────
-private const val SCOOTY_WIDTH = 0.40f   // screen width ka fraction
+private const val SCOOTY_WIDTH = 0.40f   // illustration width ka fraction
 private const val AUTO_WIDTH = 0.31f
 private const val CAR_WIDTH = 0.30f
 private const val SCOOTY_X = 0.05f
 private const val AUTO_X = 0.40f
 private const val CAR_X = 0.66f
-private val SCOOTY_BOTTOM = 10.dp
-private val AUTO_BOTTOM = 52.dp
-private val CAR_BOTTOM = 70.dp
+private val SCOOTY_BOTTOM = 8.dp
+private val AUTO_BOTTOM = 44.dp
+private val CAR_BOTTOM = 60.dp
 
 // ───────────────────────── Helpers ─────────────────────────
 @Composable
@@ -194,76 +196,76 @@ fun StartScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        ScreenBackground()
+    ProvideTextStyle(TextStyle(fontFamily = AppFont)) {
+        Box(Modifier.fillMaxSize()) {
+            ScreenBackground()
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .imePadding()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            // Skip
-            Box(
+            Column(
                 Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, end = 20.dp),
-                contentAlignment = Alignment.CenterEnd
+                    .fillMaxSize()
+                    .imePadding()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
-                SkipButton(onSkip)
-            }
+                // Skip
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, end = 18.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    SkipButton(onSkip)
+                }
 
-            // Heading
-            Column(Modifier.padding(start = 24.dp, top = 26.dp)) {
-                BlurFadeIn(delayMs = 150) {
-                    Text(
-                        "Ride Smart,",
-                        style = headingStyle(TextDark)
-                    )
-                }
-                BlurFadeIn(delayMs = 350) {
-                    Text(
-                        "Travel Easy",
-                        style = headingStyle(PinkMain)
-                    )
-                }
-                BlurFadeIn(delayMs = 600, modifier = Modifier.padding(top = 12.dp)) {
-                    Text(
-                        "Book a bike, auto or cab\nin just a few taps",
-                        style = TextStyle(
-                            fontSize = 20.sp,
-                            lineHeight = 27.sp,
-                            color = TextGray,
-                            fontFamily = FontFamily.SansSerif
+                // Heading
+                Column(Modifier.padding(start = 22.dp, top = 14.dp)) {
+                    BlurFadeIn(delayMs = 150) {
+                        Text("Ride Smart,", style = headingStyle(TextDark))
+                    }
+                    BlurFadeIn(delayMs = 350) {
+                        Text("Travel Easy", style = headingStyle(PinkMain))
+                    }
+                    BlurFadeIn(delayMs = 600, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(
+                            "Book a bike, auto or cab\nin just a few taps",
+                            style = TextStyle(
+                                fontSize = 17.sp,
+                                lineHeight = 23.sp,
+                                color = TextGray,
+                                fontFamily = AppFont
+                            )
                         )
-                    )
+                    }
                 }
+
+                // Illustration
+                Illustration(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+
+                // Login card
+                LoginCard(
+                    phone = phone,
+                    onPhoneChange = { v -> phone = v.filter { it.isDigit() }.take(10) },
+                    shakeX = { shake.value },
+                    onContinue = ::submit,
+                    onSocial = onSocial
+                )
+                Spacer(Modifier.height(46.dp))
             }
-
-            // Illustration
-            Illustration(Modifier.weight(1f).fillMaxWidth())
-
-            // Login card
-            LoginCard(
-                phone = phone,
-                onPhoneChange = { v -> phone = v.filter { it.isDigit() }.take(10) },
-                shakeX = { shake.value },
-                onContinue = ::submit,
-                onSocial = onSocial
-            )
-            Spacer(Modifier.height(58.dp))
         }
     }
 }
 
 private fun headingStyle(color: Color) = TextStyle(
-    fontSize = 50.sp,
-    lineHeight = 54.sp,
+    fontSize = 40.sp,
+    lineHeight = 44.sp,
     fontWeight = FontWeight.ExtraBold,
-    letterSpacing = (-1.2).sp,
+    letterSpacing = (-1).sp,
     color = color,
-    fontFamily = FontFamily.SansSerif
+    fontFamily = AppFont
 )
 
 // ───────────────────────── Background ─────────────────────────
@@ -350,15 +352,15 @@ private fun SkipButton(onSkip: () -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(alpha = 0.75f))
             .clickable(src, null) { onSkip() }
-            .padding(start = 18.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+            .padding(start = 15.dp, end = 9.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Skip", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = TextDark)
+        Text("Skip", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TextDark)
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = TextDark,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -370,7 +372,7 @@ private fun Illustration(modifier: Modifier = Modifier) {
         val density = LocalDensity.current
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
-        val pinSizePx = with(density) { 54.dp.toPx() }
+        val pinSizePx = with(density) { 48.dp.toPx() }
 
         // pin position
         val pinX = wPx * 0.70f
@@ -452,6 +454,9 @@ private fun BoxWithConstraintsScope.Vehicle(
         label = "bobValue"
     )
 
+    // Height illustration area ke andar hi rakhi hai, taaki heading pe na chadhe
+    val maxVehicleHeight = (maxHeight - bottom).coerceAtLeast(40.dp)
+
     Image(
         painter = painterResource(res),
         contentDescription = null,
@@ -461,6 +466,7 @@ private fun BoxWithConstraintsScope.Vehicle(
             .align(Alignment.BottomStart)
             .offset(x = x, y = -bottom)
             .width(width)
+            .heightIn(max = maxVehicleHeight)
             .graphicsLayer {
                 val v = p.value
                 alpha = (v * 2f).coerceIn(0f, 1f)
@@ -479,7 +485,7 @@ private fun GroundShadow(modifier: Modifier = Modifier) {
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(70.dp)
+            .height(60.dp)
     ) {
         drawOval(
             Brush.radialGradient(
@@ -509,7 +515,7 @@ private fun Skyline(modifier: Modifier = Modifier) {
             listOf(Color(0xFFF6A9D0).copy(alpha = 0.75f), Color(0xFFFCD9EB).copy(alpha = 0.15f)),
             startY = h * 0.3f, endY = base
         )
-        // (x, width, height) — sab screen ke fraction mein
+        // (x, width, height) — sab illustration ke fraction mein
         val bl = listOf(
             Triple(0.00f, 0.07f, 0.20f), Triple(0.07f, 0.06f, 0.30f),
             Triple(0.13f, 0.05f, 0.22f), Triple(0.62f, 0.06f, 0.24f),
@@ -550,7 +556,7 @@ private fun RouteCurve(start: Offset, end: Offset, modifier: Modifier = Modifier
         drawPath(
             seg,
             Color(0xFFF08CC0),
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 }
@@ -576,11 +582,11 @@ private fun PinDrop(modifier: Modifier = Modifier) {
         painter = painterResource(R.drawable.ic_pin),
         contentDescription = null,
         modifier = modifier
-            .size(54.dp)
+            .size(48.dp)
             .graphicsLayer {
                 alpha = p.value.coerceIn(0f, 1f)
                 translationY = (1f - p.value) * -90.dp.toPx() - bob.value * 4.dp.toPx()
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                transformOrigin = TransformOrigin(0.5f, 1f)
                 val s = 0.6f + 0.4f * p.value
                 scaleX = s
                 scaleY = s
@@ -612,13 +618,13 @@ private fun LoginCard(
                 translationY = (1f - p.value) * 360.dp.toPx()
             }
             .shadow(
-                18.dp, RoundedCornerShape(36.dp),
+                16.dp, RoundedCornerShape(32.dp),
                 ambientColor = PinkMain.copy(alpha = 0.25f),
                 spotColor = PinkMain.copy(alpha = 0.25f)
             )
-            .clip(RoundedCornerShape(36.dp))
+            .clip(RoundedCornerShape(32.dp))
             .background(CardWhite.copy(alpha = 0.92f))
-            .padding(horizontal = 20.dp, vertical = 22.dp)
+            .padding(horizontal = 18.dp, vertical = 18.dp)
     ) {
         // Mobile number row
         Row(
@@ -630,34 +636,31 @@ private fun LoginCard(
         ) {
             Box(
                 Modifier
-                    .size(52.dp)
+                    .size(46.dp)
                     .clip(CircleShape)
                     .background(Color.White)
                     .border(1.dp, PinkSoft, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                PhoneGlyph(Modifier.size(width = 18.dp, height = 24.dp))
+                PhoneGlyph(Modifier.size(width = 15.dp, height = 20.dp))
             }
 
             Column(
                 Modifier
                     .weight(1f)
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 12.dp)
             ) {
-                Text(
-                    "Mobile Number",
-                    fontSize = 15.sp,
-                    color = TextGray
-                )
+                Text("Mobile Number", fontSize = 13.sp, color = TextGray)
                 BasicTextField(
                     value = phone,
                     onValueChange = onPhoneChange,
                     singleLine = true,
                     textStyle = TextStyle(
-                        fontSize = 20.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Medium,
                         color = TextDark,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.8.sp,
+                        fontFamily = AppFont
                     ),
                     cursorBrush = SolidColor(TextDark),
                     keyboardOptions = KeyboardOptions(
@@ -667,34 +670,34 @@ private fun LoginCard(
                     keyboardActions = KeyboardActions(onDone = { onContinue() }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .height(28.dp)
+                        .padding(top = 3.dp)
+                        .height(24.dp)
                 )
             }
 
             Row(
                 Modifier
-                    .height(48.dp)
+                    .height(42.dp)
                     .clip(RoundedCornerShape(50))
                     .border(1.dp, PinkSoft, RoundedCornerShape(50))
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("+91", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = TextDark)
+                Text("+91", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = TextDark)
                 Icon(
                     Icons.Filled.KeyboardArrowDown,
                     contentDescription = null,
                     tint = TextDark,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
 
         ContinueButton(Modifier.staggerIn(1150), onContinue)
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
 
         // OR divider
         Row(
@@ -703,18 +706,28 @@ private fun LoginCard(
                 .staggerIn(1300),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.weight(1f).height(1.dp).background(PinkSoft))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(PinkSoft)
+            )
             Text(
                 "OR",
-                modifier = Modifier.padding(horizontal = 16.dp),
-                fontSize = 16.sp,
+                modifier = Modifier.padding(horizontal = 14.dp),
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = TextGray
             )
-            Box(Modifier.weight(1f).height(1.dp).background(PinkSoft))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(PinkSoft)
+            )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
         // Social buttons
         Row(
@@ -722,13 +735,13 @@ private fun LoginCard(
             horizontalArrangement = Arrangement.Center
         ) {
             SocialButton(R.drawable.ic_google, 1400) { onSocial("google") }
-            Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(16.dp))
             SocialButton(R.drawable.ic_apple, 1500) { onSocial("apple") }
-            Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(16.dp))
             SocialButton(R.drawable.ic_facebook, 1600) { onSocial("facebook") }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
         Column(
             Modifier
@@ -736,11 +749,11 @@ private fun LoginCard(
                 .staggerIn(1700),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("By continuing, you agree to our", fontSize = 14.sp, color = TextGray)
+            Text("By continuing, you agree to our", fontSize = 12.sp, color = TextGray)
             Row {
-                Text("Terms of Service", fontSize = 14.sp, color = PinkMain)
-                Text(" & ", fontSize = 14.sp, color = TextGray)
-                Text("Privacy Policy", fontSize = 14.sp, color = PinkMain)
+                Text("Terms of Service", fontSize = 12.sp, color = PinkMain)
+                Text(" & ", fontSize = 12.sp, color = TextGray)
+                Text("Privacy Policy", fontSize = 12.sp, color = PinkMain)
             }
         }
     }
@@ -749,18 +762,18 @@ private fun LoginCard(
 @Composable
 private fun PhoneGlyph(modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val sw = 2.2.dp.toPx()
+        val sw = 2.dp.toPx()
         drawRoundRect(
             TextDark,
             topLeft = Offset(sw / 2, sw / 2),
             size = Size(size.width - sw, size.height - sw),
-            cornerRadius = CornerRadius(5.dp.toPx()),
+            cornerRadius = CornerRadius(4.dp.toPx()),
             style = Stroke(sw)
         )
         drawLine(
             TextDark,
-            Offset(size.width * 0.34f, size.height - 5.dp.toPx()),
-            Offset(size.width * 0.66f, size.height - 5.dp.toPx()),
+            Offset(size.width * 0.34f, size.height - 4.dp.toPx()),
+            Offset(size.width * 0.66f, size.height - 4.dp.toPx()),
             strokeWidth = sw,
             cap = StrokeCap.Round
         )
@@ -791,20 +804,23 @@ private fun ContinueButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val arrowShift = rememberInfiniteTransition(label = "arrow").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(
+            tween(900, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ),
         label = "arrowX"
     )
 
     Box(
         modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .height(54.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .shadow(
-                14.dp, RoundedCornerShape(50),
+                12.dp, RoundedCornerShape(50),
                 ambientColor = PinkMain.copy(alpha = 0.4f),
                 spotColor = PinkMain.copy(alpha = 0.4f)
             )
@@ -815,7 +831,11 @@ private fun ContinueButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
                 val x = size.width * shimmer.value
                 drawRect(
                     Brush.horizontalGradient(
-                        listOf(Color.Transparent, Color.White.copy(alpha = 0.35f), Color.Transparent),
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.35f),
+                            Color.Transparent
+                        ),
                         startX = x - size.width * 0.2f,
                         endX = x + size.width * 0.2f
                     )
@@ -828,17 +848,17 @@ private fun ContinueButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
             Text(
                 "Continue",
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Icon(
                 Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier
-                    .size(26.dp)
-                    .graphicsLayer { translationX = arrowShift.value * 5.dp.toPx() }
+                    .size(22.dp)
+                    .graphicsLayer { translationX = arrowShift.value * 4.dp.toPx() }
             )
         }
     }
@@ -863,20 +883,20 @@ private fun SocialButton(res: Int, delayMs: Int, onClick: () -> Unit) {
                 alpha = p.value.coerceIn(0f, 1f)
             }
             .shadow(
-                8.dp, RoundedCornerShape(24.dp),
+                8.dp, RoundedCornerShape(22.dp),
                 ambientColor = PinkMain.copy(alpha = 0.2f),
                 spotColor = PinkMain.copy(alpha = 0.2f)
             )
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(Color.White)
             .clickable(src, null) { onClick() }
-            .size(width = 76.dp, height = 62.dp),
+            .size(width = 68.dp, height = 54.dp),
         contentAlignment = Alignment.Center
     ) {
         Image(
             painterResource(res),
             contentDescription = null,
-            modifier = Modifier.size(30.dp)
+            modifier = Modifier.size(26.dp)
         )
     }
 }
