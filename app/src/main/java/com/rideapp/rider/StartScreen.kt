@@ -2,6 +2,7 @@ package com.rideapp.rider
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
