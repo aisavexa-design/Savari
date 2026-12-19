@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -16,7 +15,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,17 +75,16 @@ fun RideRoot() {
             )
         }
 
-        LiquidOverlay(
-            cover = cover,
-            fade = fade,
-            origin = origin,
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(busy) {
-                    // Transition ke dauran taps block karo
-                    if (busy) detectTapGestures { }
-                }
-        )
+        // Overlay sirf transition ke dauran mount hota hai.
+        // Baaki samay ye touch ko block nahi karta, isliye input fields clickable rehte hain.
+        if (busy) {
+            LiquidOverlay(
+                cover = cover,
+                fade = fade,
+                origin = origin,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         BackHandler(enabled = page == 1 && !busy) {
             go(0, Offset(wPx * 0.12f, hPx * 0.06f), null)
