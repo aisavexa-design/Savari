@@ -73,6 +73,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -90,6 +92,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -182,8 +186,12 @@ fun StartScreen(
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val phoneFocus = remember { FocusRequester() }
+
     // Keyboard khula hai ya nahi.
-    // WindowInsets.ime ek @Composable property hai, isliye ise yahan (composable body mein) read karte hain.
+    // WindowInsets.ime ek @Composable property hai, isliye ise composable body mein read karte hain.
     val density = LocalDensity.current
     val imeBottom = WindowInsets.ime.getBottom(density)
     val imeOpen = imeBottom > 0
@@ -195,7 +203,22 @@ fun StartScreen(
         label = "keyboardProgress"
     )
 
+    // Keyboard band karo aur field ka focus hatao
+    fun closeKeyboard() {
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
+
+    // Mobile Number area tap hone par keyboard kholo
+    fun openKeyboard() {
+        runCatching {
+            phoneFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
     fun submit() {
+        closeKeyboard()
         if (phone.length == 10) {
             onContinue(phone)
         } else {
@@ -280,11 +303,17 @@ fun StartScreen(
                 // Login card (keyboard khulne par bhi Google/Apple/Facebook dikhenge)
                 LoginCard(
                     phone = phone,
-                    onPhoneChange = { v -> phone = v.filter { it.isDigit() }.take(10) },
+                    onPhoneChange = { v ->
+                        phone = v.filter { it.isDigit() }.take(10)
+                        // 10 digit ho jaye to keyboard band
+                        if (phone.length == 10) closeKeyboard()
+                    },
                     shakeX = { shake.value },
-                    onContinue = ::submit,
+                    onContinue = { submit() },
                     onSocial = onSocial,
-                    imeOpen = imeOpen
+                    imeOpen = imeOpen,
+                    phoneFocus = phoneFocus,
+                    onFieldTap = { openKeyboard() }
                 )
 
                 Spacer(Modifier.height((46f * (1f - kb)).dp))
@@ -636,7 +665,9 @@ private fun LoginCard(
     shakeX: () -> Float,
     onContinue: () -> Unit,
     onSocial: (String) -> Unit,
-    imeOpen: Boolean
+    imeOpen: Boolean,
+    phoneFocus: FocusRequester,
+    onFieldTap: () -> Unit
 ) {
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -680,10 +711,15 @@ private fun LoginCard(
                 PhoneGlyph(Modifier.size(width = 15.dp, height = 20.dp))
             }
 
+            // Poora label + input area tappable hai, tap par keyboard khulega
             Column(
                 Modifier
                     .weight(1f)
                     .padding(horizontal = 12.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onFieldTap() }
             ) {
                 Text("Mobile Number", fontSize = 13.sp, color = TextGray)
                 BasicTextField(
@@ -706,7 +742,8 @@ private fun LoginCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 3.dp)
-                        .height(24.dp)
+                        .height(28.dp)
+                        .focusRequester(phoneFocus)
                 )
             }
 
