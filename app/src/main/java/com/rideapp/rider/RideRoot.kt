@@ -22,23 +22,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * App ka root. Pages: 0 = Start, 1 = OTP, 2 = Home.
- * Home ke andar ka tab (0 Home, 1 History, 2 Wallet, 3 Profile) bhi yahin hai,
- * taaki avatar tap par liquid transition se Profile khul sake.
+ * App ka root. Pages: 0 = Start, 1 = OTP, 2 = Home, 3 = Book.
+ * Sab page badalne par liquid transition yahin se hota hai.
  */
 @Composable
 fun RideRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // cover: glow ring screen ko kitna cover kar chuki hai (0 -> 1)
-    // fade:  cover ke baad overlay kitna hat chuka hai (0 -> 1)
     val cover = remember { Animatable(0f) }
     val fade = remember { Animatable(0f) }
 
     var page by rememberSaveable { mutableStateOf(if (Session.isLoggedIn(context)) 2 else 0) }
     var phone by rememberSaveable { mutableStateOf("") }
     var homeTab by rememberSaveable { mutableIntStateOf(0) }
+    var vehicleIndex by rememberSaveable { mutableIntStateOf(0) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var busy by remember { mutableStateOf(false) }
 
@@ -47,17 +45,13 @@ fun RideRoot() {
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
 
-        // Ek hi liquid transition sab jagah use hota hai
         fun runLiquid(from: Offset, change: () -> Unit) {
             if (busy) return
             busy = true
             origin = from
             scope.launch {
-                // 1. Liquid screen ko cover kare
                 cover.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
-                // 2. Poori screen covered hone ke baad state badle
                 change()
-                // 3. Thoda ruk kar liquid hate, naya content reveal ho
                 delay(250)
                 fade.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
                 cover.snapTo(0f)
@@ -83,6 +77,7 @@ fun RideRoot() {
         val fromVerify = Offset(wPx * 0.5f, hPx * 0.86f)
         val fromBack = Offset(wPx * 0.12f, hPx * 0.06f)
         val fromAvatar = Offset(wPx * 0.12f, hPx * 0.09f)
+        val fromQuick = Offset(wPx * 0.80f, hPx * 0.62f)
 
         when (page) {
             0 -> StartScreen(
@@ -104,7 +99,7 @@ fun RideRoot() {
                 }
             )
 
-            else -> HomeScreen(
+            2 -> HomeScreen(
                 tab = homeTab,
                 onTabChange = { homeTab = it },
                 onOpenProfile = { switchHomeTab(3, fromAvatar) },
@@ -112,11 +107,18 @@ fun RideRoot() {
                     homeTab = 0
                     Session.logout(context)
                     go(0, fromBack, null)
-                }
+                },
+                vehicleIndex = vehicleIndex,
+                onVehicleChange = { vehicleIndex = it },
+                onQuickBook = { go(3, fromQuick, null) }
+            )
+
+            else -> BookScreen(
+                vehicle = VehicleKind.values()[vehicleIndex],
+                onBack = { go(2, fromBack, null) }
             )
         }
 
-        // Overlay sirf transition ke dauran mount hota hai
         if (busy) {
             LiquidOverlay(
                 cover = cover,
@@ -126,12 +128,14 @@ fun RideRoot() {
             )
         }
 
-        // Back: OTP se Start, Home ke sub-tab se Home
         BackHandler(enabled = page == 1 && !busy) {
             go(0, fromBack, null)
         }
         BackHandler(enabled = page == 2 && homeTab != 0 && !busy) {
             switchHomeTab(0, fromAvatar)
+        }
+        BackHandler(enabled = page == 3 && !busy) {
+            go(2, fromBack, null)
         }
     }
 }
