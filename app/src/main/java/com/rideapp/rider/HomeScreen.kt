@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,10 +65,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,10 +83,8 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -101,16 +96,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-// ───────────────────────── Colors ─────────────────────────
+// ───────────────────────── Colors (ek hi jagah, const jaisa) ─────────────────────────
 private val PurpleMain = Color(0xFF7C3AED)
 private val PurpleLight = Color(0xFFA78BFA)
 private val PurpleSoft = Color(0xFFEDE7FB)
 private val PurpleBg = Color(0xFFF6F4FC)
 private val HomeDark = Color(0xFF14101A)
 private val HomeGray = Color(0xFF6E6880)
+private val HeroTop = Color(0xFFF1ECFD)
+private val HeroBottom = Color(0xFFDCCFFA)
+private val BannerStart = Color(0xFFEFE9FD)
+private val BannerEnd = Color(0xFFE2D6FB)
 
-/** Scroll ke upar/neeche wala blur-fade kitni jagah le */
+/** Scroll ke upar/neeche wala blur-fade ki zone */
 private val EdgeZone = 56.dp
+
+/** Edge par maximum blur (dp). Kam rakha hai taaki GPU par bojh na pade. */
+private val MaxEdgeBlur = 6.dp
 
 private data class VehicleItem(val name: String, val kind: VehicleKind)
 private data class PlaceItem(val title: String, val subtitle: String, val icon: ImageVector)
@@ -150,7 +152,6 @@ fun HomeScreen(
         locationOn = Perms.locationGranted(context)
     }
 
-    // Pehli baar Home khulne par saari permissions ek saath maango
     LaunchedEffect(Unit) {
         if (!Session.permissionsAsked(context) && !Perms.allGranted(context)) {
             delay(1400)
@@ -159,7 +160,6 @@ fun HomeScreen(
         }
     }
 
-    // Location permission mile to current city nikalo
     LaunchedEffect(locationOn) {
         if (locationOn) {
             locationText = "Locating..."
@@ -173,10 +173,10 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().background(PurpleBg)) {
             when (tab) {
                 0 -> HomeContent(
-                    name = name,
                     locationText = locationText,
                     onLocationTap = { permLauncher.launch(Perms.required()) },
                     onAvatarTap = onOpenProfile,
+                    name = name,
                     vehicleIndex = vehicleIndex,
                     onVehicleChange = onVehicleChange,
                     onQuickBook = onQuickBook
@@ -201,13 +201,13 @@ fun HomeScreen(
     }
 }
 
-// ───────────────────────── Home content (scroll + edge blur) ─────────────────────────
+// ───────────────────────── Home content ─────────────────────────
 @Composable
 private fun HomeContent(
-    name: String,
     locationText: String,
     onLocationTap: () -> Unit,
     onAvatarTap: () -> Unit,
+    name: String,
     vehicleIndex: Int,
     onVehicleChange: (Int) -> Unit,
     onQuickBook: () -> Unit
@@ -215,12 +215,15 @@ private fun HomeContent(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val zonePx = with(LocalDensity.current) { EdgeZone.toPx() }
+    val blurPx = with(LocalDensity.current) { MaxEdgeBlur.toPx() }
 
     val e1 = rememberHomeEnter(100)
     val e2 = rememberHomeEnter(250)
     val e3 = rememberHomeEnter(400)
     val e4 = rememberHomeEnter(550)
     val e5 = rememberHomeEnter(700)
+
+    val fx = EdgeFx(listState, zonePx, blurPx)
 
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         LazyColumn(
@@ -229,8 +232,8 @@ private fun HomeContent(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = EdgeZone, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                EdgeFade(listState, 0, zonePx) {
+            item(key = "header") {
+                Box(Modifier.fillMaxWidth().edgeFx(fx, 0)) {
                     Header(
                         name = name,
                         locationText = locationText,
@@ -241,14 +244,14 @@ private fun HomeContent(
                 }
             }
 
-            item {
-                EdgeFade(listState, 1, zonePx) {
+            item(key = "hero") {
+                Box(Modifier.fillMaxWidth().edgeFx(fx, 1)) {
                     HeroCard(enter = e2, onSearch = { context.say("Search jald aayega") })
                 }
             }
 
-            item {
-                EdgeFade(listState, 2, zonePx) {
+            item(key = "vehicles") {
+                Box(Modifier.fillMaxWidth().edgeFx(fx, 2)) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -267,14 +270,14 @@ private fun HomeContent(
                 }
             }
 
-            item {
-                EdgeFade(listState, 3, zonePx) {
+            item(key = "banner") {
+                Box(Modifier.fillMaxWidth().edgeFx(fx, 3)) {
                     OfferBanner(enter = e4, onQuickBook = onQuickBook)
                 }
             }
 
-            item {
-                EdgeFade(listState, 4, zonePx) {
+            item(key = "recentTitle") {
+                Box(Modifier.fillMaxWidth().edgeFx(fx, 4)) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -300,8 +303,8 @@ private fun HomeContent(
             }
 
             recentPlaces.forEachIndexed { i, p ->
-                item {
-                    EdgeFade(listState, 5 + i, zonePx) {
+                item(key = "place_$i") {
+                    Box(Modifier.fillMaxWidth().edgeFx(fx, 5 + i)) {
                         PlaceRow(
                             p = p,
                             modifier = Modifier.riseIn(e5, 14f),
@@ -314,35 +317,41 @@ private fun HomeContent(
     }
 }
 
-// ───────────────────────── Edge blur-fade ─────────────────────────
-@Composable
-private fun EdgeFade(state: LazyListState, index: Int, zonePx: Float, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().edgeFade(state, index, zonePx)) {
-        content()
-    }
-}
+// ───────────────────────── Edge blur-fade (optimized) ─────────────────────────
+/**
+ * Scroll state ka ek hi snapshot har frame par ek baar padhte hain.
+ * Har item sirf apni draw phase mein ye values use karta hai.
+ */
+private class EdgeFx(val state: LazyListState, val zonePx: Float, val blurPx: Float)
 
-/** Item viewport ke top ya bottom edge par aata hai to blur + fade hota hai. */
-private fun Modifier.edgeFade(state: LazyListState, index: Int, zonePx: Float): Modifier =
+/**
+ * Item viewport ke top/bottom edge par aata hai to alpha kam hota hai, scale thoda chhota hota hai,
+ * aur sirf edge ke bahut paas blur lagta hai (beech ke items par blur shaft nahi hota).
+ */
+private fun Modifier.edgeFx(fx: EdgeFx, index: Int): Modifier =
     graphicsLayer {
-        val info = state.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return@graphicsLayer
+        val info = fx.state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null) {
+            alpha = 0f
+            return@graphicsLayer
+        }
         val viewTop = info.viewportStartOffset.toFloat()
         val viewBottom = info.viewportEndOffset.toFloat()
         val itemTop = item.offset.toFloat()
         val itemBottom = itemTop + item.size
 
-        val topT = ((viewTop + zonePx - itemTop) / zonePx).coerceIn(0f, 1f)
-        val bottomT = ((itemBottom - (viewBottom - zonePx)) / zonePx).coerceIn(0f, 1f)
+        val topT = ((viewTop + fx.zonePx - itemTop) / fx.zonePx).coerceIn(0f, 1f)
+        val bottomT = ((itemBottom - (viewBottom - fx.zonePx)) / fx.zonePx).coerceIn(0f, 1f)
         val t = maxOf(topT, bottomT)
 
-        alpha = 1f - 0.6f * t
-        val s = 1f - 0.05f * t
+        alpha = 1f - 0.55f * t
+        val s = 1f - 0.04f * t
         scaleX = s
         scaleY = s
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val r = t * 10.dp.toPx()
-            renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Decal) else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t > 0.02f) {
+            val r = t * fx.blurPx
+            renderEffect = BlurEffect(r, r, TileMode.Decal)
         }
     }
 
@@ -394,13 +403,14 @@ private fun Header(
 
 @Composable
 private fun HeroCard(enter: Animatable<Float, AnimationVector1D>, onSearch: () -> Unit) {
+    val heroBrush = remember { Brush.linearGradient(listOf(HeroTop, HeroBottom)) }
     Box(
         Modifier
             .fillMaxWidth()
             .riseIn(enter, 16f)
             .height(170.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFFF1ECFD), Color(0xFFDCCFFA))))
+            .background(heroBrush)
     ) {
         RoadPin(
             Modifier
@@ -415,11 +425,7 @@ private fun HeroCard(enter: Animatable<Float, AnimationVector1D>, onSearch: () -
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = buildAnnotatedString {
-                    append("Where are\nyou ")
-                    withStyle(SpanStyle(color = PurpleMain)) { append("going") }
-                    append("?")
-                },
+                text = heroTitle,
                 fontSize = 22.sp,
                 lineHeight = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -430,14 +436,21 @@ private fun HeroCard(enter: Animatable<Float, AnimationVector1D>, onSearch: () -
     }
 }
 
+private val heroTitle = buildAnnotatedString {
+    append("Where are\nyou ")
+    withStyle(SpanStyle(color = PurpleMain)) { append("going") }
+    append("?")
+}
+
 @Composable
 private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onQuickBook: () -> Unit) {
+    val bannerBrush = remember { Brush.horizontalGradient(listOf(BannerStart, BannerEnd)) }
     Row(
         Modifier
             .fillMaxWidth()
             .riseIn(enter, 16f)
             .clip(RoundedCornerShape(22.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFFEFE9FD), Color(0xFFE2D6FB))))
+            .background(bannerBrush)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -445,11 +458,7 @@ private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onQuickBook
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = buildAnnotatedString {
-                    append("Get ")
-                    withStyle(SpanStyle(color = PurpleMain)) { append("50%") }
-                    append(" OFF")
-                },
+                text = offerTitle,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = HomeDark,
@@ -457,7 +466,6 @@ private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onQuickBook
             )
             Text("On your next 3 rides", fontSize = 12.sp, color = HomeGray, maxLines = 1)
         }
-        // Quick Book: violet pill, selected vehicle ke saath Book page par le jata hai
         Row(
             Modifier
                 .clip(RoundedCornerShape(50))
@@ -476,6 +484,12 @@ private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onQuickBook
             )
         }
     }
+}
+
+private val offerTitle = buildAnnotatedString {
+    append("Get ")
+    withStyle(SpanStyle(color = PurpleMain)) { append("50%") }
+    append(" OFF")
 }
 
 // ───────────────────────── Small pieces ─────────────────────────
@@ -516,10 +530,10 @@ private fun VehicleCard(v: VehicleItem, selected: Boolean, modifier: Modifier, o
                 scaleY = scale
             }
             .shadow(
-                if (selected) 8.dp else 1.dp,
+                if (selected) 4.dp else 0.dp,
                 RoundedCornerShape(22.dp),
-                ambientColor = PurpleMain.copy(alpha = 0.25f),
-                spotColor = PurpleMain.copy(alpha = 0.25f)
+                ambientColor = PurpleMain.copy(alpha = 0.2f),
+                spotColor = PurpleMain.copy(alpha = 0.2f)
             )
             .clip(RoundedCornerShape(22.dp))
             .background(Color.White)
@@ -584,11 +598,12 @@ private fun PlaceRow(p: PlaceItem, modifier: Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun Avatar(name: String, size: Dp, modifier: Modifier = Modifier) {
+    val avatarBrush = remember { Brush.linearGradient(listOf(PurpleMain, PurpleLight)) }
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(PurpleMain, PurpleLight))),
+            .background(avatarBrush),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -622,7 +637,10 @@ private fun BellButton() {
     }
 }
 
-/** Pin + road ka illustration, halka float karta hai */
+/**
+ * Pin + road. Sirf translation animate hoti hai (draw phase mein), isliye
+ * har frame par layout ya recomposition nahi hota.
+ */
 @Composable
 private fun RoadPin(modifier: Modifier) {
     val floatY by rememberInfiniteTransition(label = "pinFloat").animateFloat(
@@ -673,10 +691,10 @@ private fun BottomNav(current: Int, onSelect: (Int) -> Unit, modifier: Modifier)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .shadow(
-                14.dp,
+                8.dp,
                 RoundedCornerShape(30.dp),
-                ambientColor = PurpleMain.copy(alpha = 0.2f),
-                spotColor = PurpleMain.copy(alpha = 0.2f)
+                ambientColor = PurpleMain.copy(alpha = 0.15f),
+                spotColor = PurpleMain.copy(alpha = 0.15f)
             )
             .clip(RoundedCornerShape(30.dp))
             .background(Color.White)
@@ -801,7 +819,7 @@ private fun rememberHomeEnter(delayMs: Int): Animatable<Float, AnimationVector1D
     return p
 }
 
-/** Neeche se halka upar aakar fade-in. */
+/** Neeche se halka upar aakar fade-in (sirf draw phase mein). */
 private fun Modifier.riseIn(p: Animatable<Float, AnimationVector1D>, lift: Float): Modifier =
     graphicsLayer {
         alpha = p.value
