@@ -62,7 +62,6 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -183,11 +182,12 @@ fun StartScreen(
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
-    // Keyboard khula hai ya nahi
+    // Keyboard khula hai ya nahi.
+    // WindowInsets.ime ek @Composable property hai, isliye ise yahan (composable body mein) read karte hain.
     val density = LocalDensity.current
-    val imeOpen by remember {
-        derivedStateOf { WindowInsets.ime.getBottom(density) > 0 }
-    }
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val imeOpen = imeBottom > 0
+
     // 0f = normal, 1f = keyboard khula (top hissa chhup jayega)
     val kb by animateFloatAsState(
         targetValue = if (imeOpen) 1f else 0f,
