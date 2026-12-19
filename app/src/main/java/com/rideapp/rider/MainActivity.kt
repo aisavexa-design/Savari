@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalDensity provides Density(current.density, fontScale = 1f)
             ) {
-                StartScreen()
+                RideRoot()
             }
         }
     }
