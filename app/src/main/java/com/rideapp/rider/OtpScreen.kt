@@ -17,6 +17,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -143,6 +146,7 @@ private fun Modifier.plainClick(onClick: () -> Unit): Modifier =
     )
 
 // ───────────────────────── Screen ─────────────────────────
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OtpScreen(
     phone: String,
@@ -153,6 +157,8 @@ fun OtpScreen(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    // OTP section (boxes + timer + verify) ko keyboard khulne par screen mein laane ke liye
+    val otpSectionRequester = remember { BringIntoViewRequester() }
 
     var demoCode by remember { mutableStateOf(newDemoCode()) }
     var otp by rememberSaveable { mutableStateOf("") }
@@ -184,12 +190,17 @@ fun OtpScreen(
         }
     }
 
-    // Auto focus + keyboard, transition khatam hone ke baad
-    LaunchedEffect(Unit) {
-        delay(1000)
+    // Keyboard automatic nahi khulta. Sirf OTP box par tap karne par khulega.
+
+    fun openOtpKeyboard() {
         runCatching {
             focusRequester.requestFocus()
             keyboard?.show()
+        }
+        // Keyboard animation ke baad OTP section ko screen mein scroll karo
+        scope.launch {
+            delay(250)
+            otpSectionRequester.bringIntoView()
         }
     }
 
@@ -311,79 +322,82 @@ fun OtpScreen(
                     )
                 }
 
-                // OTP boxes (hidden text field se input)
-                BasicTextField(
-                    value = otp,
-                    onValueChange = { v ->
-                        if (v.length <= OTP_LENGTH && v.all { it.isDigit() }) otp = v
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { verify() }),
-                    cursorBrush = SolidColor(Color.Transparent),
-                    textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),
-                    modifier = Modifier
-                        .padding(top = 26.dp)
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { focused = it.isFocused }
-                        .graphicsLayer { translationX = shake.value.dp.toPx() }
-                        .blurEnter(e5, 30f),
-                    decorationBox = { inner ->
-                        Box {
-                            Box(Modifier.size(1.dp)) { inner() }
-                            OtpBoxes(
-                                otp = otp,
-                                focused = focused,
-                                onTap = {
-                                    runCatching {
-                                        focusRequester.requestFocus()
-                                        keyboard?.show()
-                                    }
-                                }
-                            )
-                        }
-                    }
-                )
-
-                // Timer + Resend
-                Row(
+                // OTP section: boxes + timer + verify. Keyboard khulne par ye screen mein laaya jayega.
+                Column(
                     Modifier
-                        .padding(top = 18.dp)
-                        .blurEnter(e6),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(otpSectionRequester),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    ClockGlyph(Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        formatTime(seconds),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = OtpPink
+                    // OTP boxes (hidden text field se input)
+                    BasicTextField(
+                        value = otp,
+                        onValueChange = { v ->
+                            if (v.length <= OTP_LENGTH && v.all { it.isDigit() }) otp = v
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { verify() }),
+                        cursorBrush = SolidColor(Color.Transparent),
+                        textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),
+                        modifier = Modifier
+                            .padding(top = 26.dp)
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { focused = it.isFocused }
+                            .graphicsLayer { translationX = shake.value.dp.toPx() }
+                            .blurEnter(e5, 30f),
+                        decorationBox = { inner ->
+                            Box {
+                                Box(Modifier.size(1.dp)) { inner() }
+                                OtpBoxes(
+                                    otp = otp,
+                                    focused = focused,
+                                    onTap = { openOtpKeyboard() }
+                                )
+                            }
+                        }
                     )
-                    Box(
+
+                    // Timer + Resend
+                    Row(
                         Modifier
-                            .padding(horizontal = 14.dp)
-                            .size(width = 1.dp, height = 18.dp)
-                            .background(OtpPinkSoft)
-                    )
-                    Text(
-                        "Resend OTP",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (seconds == 0) OtpPink else OtpPink.copy(alpha = 0.4f),
-                        modifier = Modifier.plainClick { resend() }
+                            .padding(top = 18.dp)
+                            .blurEnter(e6),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ClockGlyph(Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            formatTime(seconds),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = OtpPink
+                        )
+                        Box(
+                            Modifier
+                                .padding(horizontal = 14.dp)
+                                .size(width = 1.dp, height = 18.dp)
+                                .background(OtpPinkSoft)
+                        )
+                        Text(
+                            "Resend OTP",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (seconds == 0) OtpPink else OtpPink.copy(alpha = 0.4f),
+                            modifier = Modifier.plainClick { resend() }
+                        )
+                    }
+
+                    VerifyButton(
+                        Modifier
+                            .padding(top = 22.dp, start = 24.dp, end = 24.dp)
+                            .blurEnter(e7),
+                        onClick = { verify() }
                     )
                 }
-
-                VerifyButton(
-                    Modifier
-                        .padding(top = 22.dp, start = 24.dp, end = 24.dp)
-                        .blurEnter(e7),
-                    onClick = { verify() }
-                )
 
                 // Divider
                 Row(
