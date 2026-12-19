@@ -1,6 +1,7 @@
 package com.rideapp.rider
 
 import android.content.Context
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +18,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -36,10 +37,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -74,20 +76,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -102,13 +106,16 @@ private val PurpleBg = Color(0xFFF6F4FC)
 private val HomeDark = Color(0xFF14101A)
 private val HomeGray = Color(0xFF6E6880)
 
-private data class VehicleItem(val name: String, val res: Int)
+/** Scroll ke upar/neeche wala blur-fade kitni jagah le (px nahi, dp mein) */
+private val EdgeZone = 56.dp
+
+private data class VehicleItem(val name: String, val kind: VehicleKind)
 private data class PlaceItem(val title: String, val subtitle: String, val icon: ImageVector)
 
 private val vehicles = listOf(
-    VehicleItem("Bike", R.drawable.veh_scooty),
-    VehicleItem("Auto", R.drawable.veh_auto),
-    VehicleItem("Cab", R.drawable.veh_car)
+    VehicleItem("Bike", VehicleKind.BIKE),
+    VehicleItem("Auto", VehicleKind.AUTO),
+    VehicleItem("Cab", VehicleKind.CAB)
 )
 
 private val recentPlaces = listOf(
@@ -117,13 +124,17 @@ private val recentPlaces = listOf(
     PlaceItem("College", "Education Hub", Icons.Filled.School)
 )
 
-/** Tab index: 0 = Home, 1 = History, 2 = Wallet, 3 = Profile */
+/** Tab index: 0 = Home, 1 = History, 2 = Wallet, 3 = Profile (state RideRoot mein hai) */
 @Composable
-fun HomeScreen(onLogout: () -> Unit) {
+fun HomeScreen(
+    tab: Int,
+    onTabChange: (Int) -> Unit,
+    onOpenProfile: () -> Unit,
+    onLogout: () -> Unit
+) {
     val context = LocalContext.current
     val name = Session.name(context).ifBlank { "Guest" }
     val phone = Session.phone(context)
-    var tab by rememberSaveable { mutableIntStateOf(0) }
     var locationOn by remember { mutableStateOf(Perms.locationGranted(context)) }
     var locationText by remember { mutableStateOf("Locating...") }
 
@@ -158,7 +169,8 @@ fun HomeScreen(onLogout: () -> Unit) {
                 0 -> HomeContent(
                     name = name,
                     locationText = locationText,
-                    onLocationTap = { permLauncher.launch(Perms.required()) }
+                    onLocationTap = { permLauncher.launch(Perms.required()) },
+                    onAvatarTap = onOpenProfile
                 )
 
                 1 -> InfoTab("History", "Aapki rides yahan dikhengi")
@@ -173,18 +185,25 @@ fun HomeScreen(onLogout: () -> Unit) {
 
             BottomNav(
                 current = tab,
-                onSelect = { tab = it },
+                onSelect = onTabChange,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
     }
 }
 
-// ───────────────────────── Home content ─────────────────────────
+// ───────────────────────── Home content (scroll + edge blur) ─────────────────────────
 @Composable
-private fun HomeContent(name: String, locationText: String, onLocationTap: () -> Unit) {
+private fun HomeContent(
+    name: String,
+    locationText: String,
+    onLocationTap: () -> Unit,
+    onAvatarTap: () -> Unit
+) {
     val context = LocalContext.current
     var vehicle by rememberSaveable { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
+    val zonePx = with(LocalDensity.current) { EdgeZone.toPx() }
 
     val e1 = rememberHomeEnter(100)
     val e2 = rememberHomeEnter(250)
@@ -192,182 +211,270 @@ private fun HomeContent(name: String, locationText: String, onLocationTap: () ->
     val e4 = rememberHomeEnter(550)
     val e5 = rememberHomeEnter(700)
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 120.dp)
-    ) {
-        // Header: avatar + naam + current location, aur bell
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .riseIn(e1, 12f),
-            verticalAlignment = Alignment.CenterVertically
+    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            // top aur bottom padding ke andar hi edge blur ka area hai
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = EdgeZone, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Avatar(name, 56.dp)
-            Column(
-                Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp)
-            ) {
-                Text("Hi, $name", fontSize = 13.sp, color = HomeGray)
-                Row(
-                    Modifier
-                        .padding(top = 2.dp)
-                        .tapNoRipple(onLocationTap),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Place, null, tint = PurpleMain, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        locationText,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HomeDark
+            // 0: Header
+            item {
+                EdgeFade(listState, 0, zonePx) {
+                    Header(
+                        name = name,
+                        locationText = locationText,
+                        onLocationTap = onLocationTap,
+                        onAvatarTap = onAvatarTap,
+                        enter = e1
                     )
-                    Icon(Icons.Filled.KeyboardArrowDown, null, tint = HomeDark, modifier = Modifier.size(20.dp))
                 }
             }
-            BellButton()
-        }
 
-        // Hero card: "Where are you going?" + search + pin illustration
-        Box(
+            // 1: Hero card
+            item {
+                EdgeFade(listState, 1, zonePx) {
+                    HeroCard(enter = e2, onSearch = { context.say("Search jald aayega") })
+                }
+            }
+
+            // 2: Vehicle selection
+            item {
+                EdgeFade(listState, 2, zonePx) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .riseIn(e3, 18f),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        vehicles.forEachIndexed { index, v ->
+                            VehicleCard(
+                                v = v,
+                                selected = vehicle == index,
+                                modifier = Modifier.weight(1f),
+                                onClick = { vehicle = index }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3: Offer banner
+            item {
+                EdgeFade(listState, 3, zonePx) {
+                    OfferBanner(enter = e4, onView = { context.say("Offers jald aayenge") })
+                }
+            }
+
+            // 4: Recent places title
+            item {
+                EdgeFade(listState, 4, zonePx) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .riseIn(e5, 14f),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Recent Places", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = HomeDark)
+                        Row(
+                            Modifier.tapNoRipple { context.say("Sab places jald aayenge") },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("See all", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PurpleMain)
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                null,
+                                tint = PurpleMain,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5..7: Recent places
+            recentPlaces.forEachIndexed { i, p ->
+                item {
+                    EdgeFade(listState, 5 + i, zonePx) {
+                        PlaceRow(
+                            p = p,
+                            modifier = Modifier.riseIn(e5, 14f),
+                            onClick = { context.say("${p.title} jald set hoga") }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ───────────────────────── Edge blur-fade ─────────────────────────
+/** Har item ko uske wrapper mein rakhta hai, jo scroll ke saath top/bottom edge par blur + fade karta hai. */
+@Composable
+private fun EdgeFade(state: LazyListState, index: Int, zonePx: Float, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().edgeFade(state, index, zonePx)) {
+        content()
+    }
+}
+
+/**
+ * Item viewport ke top ya bottom edge ke paas aata hai to:
+ * - alpha kam hoti hai (fade)
+ * - scale thoda chhota hota hai
+ * - blur badhta hai (Android 12+)
+ * Viewport ke beech mein item saaf dikhta hai.
+ */
+private fun Modifier.edgeFade(state: LazyListState, index: Int, zonePx: Float): Modifier =
+    graphicsLayer {
+        val info = state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return@graphicsLayer
+        val viewTop = info.viewportStartOffset.toFloat()
+        val viewBottom = info.viewportEndOffset.toFloat()
+        val itemTop = item.offset.toFloat()
+        val itemBottom = itemTop + item.size
+
+        // 0 = saaf, 1 = poora edge par
+        val topT = ((viewTop + zonePx - itemTop) / zonePx).coerceIn(0f, 1f)
+        val bottomT = ((itemBottom - (viewBottom - zonePx)) / zonePx).coerceIn(0f, 1f)
+        val t = maxOf(topT, bottomT)
+
+        alpha = 1f - 0.6f * t
+        val s = 1f - 0.05f * t
+        scaleX = s
+        scaleY = s
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val r = t * 10.dp.toPx()
+            renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Decal) else null
+        }
+    }
+
+// ───────────────────────── Sections ─────────────────────────
+@Composable
+private fun Header(
+    name: String,
+    locationText: String,
+    onLocationTap: () -> Unit,
+    onAvatarTap: () -> Unit,
+    enter: Animatable<Float, AnimationVector1D>
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .riseIn(enter, 10f),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Avatar(name, 44.dp, Modifier.tapNoRipple(onAvatarTap))
+        Column(
             Modifier
-                .padding(top = 20.dp)
-                .fillMaxWidth()
-                .riseIn(e2, 20f)
-                .height(230.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFFF1ECFD), Color(0xFFDCCFFA))))
+                .weight(1f)
+                .padding(start = 12.dp)
         ) {
-            RoadPin(
+            Text("Hi, $name", fontSize = 12.sp, color = HomeGray)
+            Row(
                 Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 6.dp)
-                    .size(160.dp)
-            )
-            Column(
-                Modifier
-                    .padding(22.dp)
-                    .fillMaxWidth(0.66f)
+                    .padding(top = 2.dp)
+                    .tapNoRipple(onLocationTap),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Icon(Icons.Filled.Place, null, tint = PurpleMain, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
-                    text = buildAnnotatedString {
-                        append("Where are\nyou ")
-                        withStyle(SpanStyle(color = PurpleMain)) { append("going") }
-                        append("?")
-                    },
-                    fontSize = 26.sp,
-                    lineHeight = 30.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = HomeDark
+                    locationText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HomeDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                Spacer(Modifier.height(18.dp))
-                SearchBar(onTap = { context.say("Search jald aayega") })
+                Icon(Icons.Filled.KeyboardArrowDown, null, tint = HomeDark, modifier = Modifier.size(18.dp))
             }
         }
+        BellButton()
+    }
+}
 
-        // Vehicle selection: Bike / Auto / Cab
-        Row(
+@Composable
+private fun HeroCard(enter: Animatable<Float, AnimationVector1D>, onSearch: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .riseIn(enter, 16f)
+            .height(170.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFFF1ECFD), Color(0xFFDCCFFA))))
+    ) {
+        RoadPin(
             Modifier
-                .padding(top = 20.dp)
-                .fillMaxWidth()
-                .riseIn(e3, 20f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .align(Alignment.TopEnd)
+                .padding(top = 4.dp, end = 6.dp)
+                .size(104.dp)
+        )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            vehicles.forEachIndexed { index, v ->
-                VehicleCard(
-                    v = v,
-                    selected = vehicle == index,
-                    modifier = Modifier.weight(1f),
-                    onClick = { vehicle = index }
-                )
-            }
+            Text(
+                text = buildAnnotatedString {
+                    append("Where are\nyou ")
+                    withStyle(SpanStyle(color = PurpleMain)) { append("going") }
+                    append("?")
+                },
+                fontSize = 22.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = HomeDark
+            )
+            SearchBar(onTap = onSearch)
         }
+    }
+}
 
-        // Offer banner
+@Composable
+private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onView: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .riseIn(enter, 16f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFFEFE9FD), Color(0xFFE2D6FB))))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.CardGiftcard, null, tint = PurpleMain, modifier = Modifier.size(38.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = buildAnnotatedString {
+                    append("Get ")
+                    withStyle(SpanStyle(color = PurpleMain)) { append("50%") }
+                    append(" OFF")
+                },
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = HomeDark,
+                maxLines = 1
+            )
+            Text("On your next 3 rides", fontSize = 12.sp, color = HomeGray, maxLines = 1)
+        }
         Row(
             Modifier
-                .padding(top = 20.dp)
-                .fillMaxWidth()
-                .riseIn(e4, 20f)
-                .clip(RoundedCornerShape(26.dp))
-                .background(Brush.horizontalGradient(listOf(Color(0xFFEFE9FD), Color(0xFFE2D6FB))))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .clip(RoundedCornerShape(50))
+                .background(Color.White)
+                .tapNoRipple(onView)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text("View Offers", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = HomeDark)
             Icon(
-                Icons.Filled.CardGiftcard,
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 null,
-                tint = PurpleMain,
-                modifier = Modifier.size(54.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = buildAnnotatedString {
-                        append("Get ")
-                        withStyle(SpanStyle(color = PurpleMain)) { append("50%") }
-                        append(" OFF")
-                    },
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = HomeDark
-                )
-                Text("On your next 3 rides", fontSize = 13.sp, color = HomeGray)
-            }
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White)
-                    .tapNoRipple { context.say("Offers jald aayenge") }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("View Offers", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HomeDark)
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    null,
-                    tint = HomeDark,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        // Recent places
-        Row(
-            Modifier
-                .padding(top = 26.dp)
-                .fillMaxWidth()
-                .riseIn(e5, 16f),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Recent Places", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = HomeDark)
-            Row(
-                Modifier.tapNoRipple { context.say("Sab places jald aayenge") },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("See all", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = PurpleMain)
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    null,
-                    tint = PurpleMain,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        recentPlaces.forEach { p ->
-            PlaceRow(
-                p = p,
-                modifier = Modifier
-                    .padding(top = 12.dp)
-                    .riseIn(e5, 16f),
-                onClick = { context.say("${p.title} jald set hoga") }
+                tint = HomeDark,
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -379,16 +486,16 @@ private fun SearchBar(onTap: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(50))
             .background(Color.White)
             .tapNoRipple(onTap)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Search, null, tint = HomeGray, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(10.dp))
-        Text("Search destination...", fontSize = 15.sp, color = HomeGray)
+        Icon(Icons.Filled.Search, null, tint = HomeGray, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Search destination...", fontSize = 13.sp, color = HomeGray, maxLines = 1)
     }
 }
 
@@ -411,42 +518,35 @@ private fun VehicleCard(v: VehicleItem, selected: Boolean, modifier: Modifier, o
                 scaleY = scale
             }
             .shadow(
-                if (selected) 10.dp else 2.dp,
-                RoundedCornerShape(26.dp),
+                if (selected) 8.dp else 1.dp,
+                RoundedCornerShape(22.dp),
                 ambientColor = PurpleMain.copy(alpha = 0.25f),
                 spotColor = PurpleMain.copy(alpha = 0.25f)
             )
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(Color.White)
-            .border(2.dp, border, RoundedCornerShape(26.dp))
+            .border(2.dp, border, RoundedCornerShape(22.dp))
             .tapNoRipple(onClick)
-            .padding(vertical = 14.dp, horizontal = 8.dp)
+            .padding(vertical = 12.dp, horizontal = 6.dp)
     ) {
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(v.res),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(78.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(v.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = HomeDark)
+            VehicleArt(v.kind, Modifier.fillMaxWidth(0.92f))
+            Spacer(Modifier.height(6.dp))
+            Text(v.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HomeDark)
         }
         if (selected) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .size(24.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
                     .background(PurpleMain),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(12.dp))
             }
         }
     }
@@ -457,37 +557,37 @@ private fun PlaceRow(p: PlaceItem, modifier: Modifier, onClick: () -> Unit) {
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(Color.White)
             .tapNoRipple(onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .size(54.dp)
+                .size(42.dp)
                 .clip(CircleShape)
                 .background(PurpleSoft),
             contentAlignment = Alignment.Center
         ) {
-            Icon(p.icon, null, tint = PurpleMain, modifier = Modifier.size(24.dp))
+            Icon(p.icon, null, tint = PurpleMain, modifier = Modifier.size(20.dp))
         }
         Column(
             Modifier
                 .weight(1f)
-                .padding(start = 14.dp)
+                .padding(start = 12.dp)
         ) {
-            Text(p.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = HomeDark)
-            Text(p.subtitle, fontSize = 14.sp, color = HomeGray)
+            Text(p.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HomeDark)
+            Text(p.subtitle, fontSize = 12.sp, color = HomeGray)
         }
-        Icon(Icons.Filled.MoreHoriz, null, tint = HomeDark, modifier = Modifier.size(24.dp))
+        Icon(Icons.Filled.MoreHoriz, null, tint = HomeDark, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
-private fun Avatar(name: String, size: Dp) {
+private fun Avatar(name: String, size: Dp, modifier: Modifier = Modifier) {
     Box(
-        Modifier
+        modifier
             .size(size)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(PurpleMain, PurpleLight))),
@@ -495,7 +595,7 @@ private fun Avatar(name: String, size: Dp) {
     ) {
         Text(
             name.take(1).uppercase(),
-            fontSize = 22.sp,
+            fontSize = (size.value * 0.42f).sp,
             fontWeight = FontWeight.Bold,
             color = Color.White
         )
@@ -506,18 +606,18 @@ private fun Avatar(name: String, size: Dp) {
 private fun BellButton() {
     Box(
         Modifier
-            .size(52.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .size(44.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
             .tapNoRipple { },
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Filled.Notifications, null, tint = HomeDark, modifier = Modifier.size(24.dp))
+        Icon(Icons.Filled.Notifications, null, tint = HomeDark, modifier = Modifier.size(20.dp))
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 12.dp, end = 13.dp)
-                .size(9.dp)
+                .padding(top = 10.dp, end = 11.dp)
+                .size(7.dp)
                 .clip(CircleShape)
                 .background(PurpleMain)
         )
@@ -529,7 +629,7 @@ private fun BellButton() {
 private fun RoadPin(modifier: Modifier) {
     val floatY by rememberInfiniteTransition(label = "pinFloat").animateFloat(
         initialValue = 0f,
-        targetValue = -10f,
+        targetValue = -8f,
         animationSpec = infiniteRepeatable(
             tween(1600, easing = FastOutSlowInEasing),
             RepeatMode.Reverse
@@ -545,7 +645,7 @@ private fun RoadPin(modifier: Modifier) {
             moveTo(0f, h * 0.92f)
             cubicTo(w * 0.35f, h * 0.7f, w * 0.55f, h * 1.0f, w, h * 0.78f)
         }
-        drawPath(road, Color.White, style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(road, Color.White, style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round))
 
         // glow ellipse
         drawOval(
@@ -576,16 +676,16 @@ private fun BottomNav(current: Int, onSelect: (Int) -> Unit, modifier: Modifier)
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .shadow(
-                16.dp,
-                RoundedCornerShape(32.dp),
+                14.dp,
+                RoundedCornerShape(30.dp),
                 ambientColor = PurpleMain.copy(alpha = 0.2f),
                 spotColor = PurpleMain.copy(alpha = 0.2f)
             )
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(30.dp))
             .background(Color.White)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceAround
     ) {
         NavItem(Icons.Filled.Home, "Home", current == 0) { onSelect(0) }
@@ -603,7 +703,7 @@ private fun RowScope.NavItem(icon: ImageVector, label: String, selected: Boolean
         label = "navColor"
     )
     val lineW by animateFloatAsState(
-        targetValue = if (selected) 36f else 0f,
+        targetValue = if (selected) 28f else 0f,
         animationSpec = tween(300),
         label = "navLine"
     )
@@ -613,16 +713,16 @@ private fun RowScope.NavItem(icon: ImageVector, label: String, selected: Boolean
             .tapNoRipple(onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(26.dp))
+        Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
         Text(
             label,
-            fontSize = 13.sp,
+            fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = color
         )
         Box(
             Modifier
-                .padding(top = 4.dp)
+                .padding(top = 3.dp)
                 .height(3.dp)
                 .width(lineW.dp)
                 .clip(RoundedCornerShape(50))
@@ -641,9 +741,9 @@ private fun InfoTab(title: String, text: String) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = HomeDark)
-        Spacer(Modifier.height(8.dp))
-        Text(text, fontSize = 15.sp, color = HomeGray)
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = HomeDark)
+        Spacer(Modifier.height(6.dp))
+        Text(text, fontSize = 14.sp, color = HomeGray)
     }
 }
 
@@ -656,17 +756,17 @@ private fun ProfileTab(name: String, phone: String, onAskPermissions: () -> Unit
             .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 120.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Avatar(name, 90.dp)
-        Spacer(Modifier.height(12.dp))
-        Text(name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = HomeDark)
+        Avatar(name, 80.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = HomeDark)
         Text(
             if (phone.isBlank()) "Guest user" else "+91 $phone",
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             color = HomeGray
         )
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(26.dp))
         ActionRow("Permissions dobara dein", Icons.Filled.Phone, onAskPermissions)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         ActionRow("Logout", Icons.Filled.ExitToApp, onLogout)
     }
 }
@@ -676,22 +776,22 @@ private fun ActionRow(text: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(Color.White)
             .tapNoRipple(onClick)
-            .padding(horizontal = 18.dp, vertical = 18.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = PurpleMain, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = PurpleMain, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
         Text(
             text,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             color = HomeDark,
             modifier = Modifier.weight(1f)
         )
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = HomeGray, modifier = Modifier.size(20.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = HomeGray, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -699,7 +799,7 @@ private fun ActionRow(text: String, icon: ImageVector, onClick: () -> Unit) {
 @Composable
 private fun rememberHomeEnter(delayMs: Int): Animatable<Float, AnimationVector1D> {
     val p = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(Unit) {
         delay(delayMs.toLong())
         p.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
     }
