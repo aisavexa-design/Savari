@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -85,8 +86,10 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -106,7 +109,7 @@ private val PurpleBg = Color(0xFFF6F4FC)
 private val HomeDark = Color(0xFF14101A)
 private val HomeGray = Color(0xFF6E6880)
 
-/** Scroll ke upar/neeche wala blur-fade kitni jagah le (px nahi, dp mein) */
+/** Scroll ke upar/neeche wala blur-fade kitni jagah le */
 private val EdgeZone = 56.dp
 
 private data class VehicleItem(val name: String, val kind: VehicleKind)
@@ -130,7 +133,10 @@ fun HomeScreen(
     tab: Int,
     onTabChange: (Int) -> Unit,
     onOpenProfile: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    vehicleIndex: Int,
+    onVehicleChange: (Int) -> Unit,
+    onQuickBook: () -> Unit
 ) {
     val context = LocalContext.current
     val name = Session.name(context).ifBlank { "Guest" }
@@ -144,7 +150,7 @@ fun HomeScreen(
         locationOn = Perms.locationGranted(context)
     }
 
-    // Pehli baar Home khulne par saari permissions ek saath maango (transition khatam hone ke baad)
+    // Pehli baar Home khulne par saari permissions ek saath maango
     LaunchedEffect(Unit) {
         if (!Session.permissionsAsked(context) && !Perms.allGranted(context)) {
             delay(1400)
@@ -170,7 +176,10 @@ fun HomeScreen(
                     name = name,
                     locationText = locationText,
                     onLocationTap = { permLauncher.launch(Perms.required()) },
-                    onAvatarTap = onOpenProfile
+                    onAvatarTap = onOpenProfile,
+                    vehicleIndex = vehicleIndex,
+                    onVehicleChange = onVehicleChange,
+                    onQuickBook = onQuickBook
                 )
 
                 1 -> InfoTab("History", "Aapki rides yahan dikhengi")
@@ -198,10 +207,12 @@ private fun HomeContent(
     name: String,
     locationText: String,
     onLocationTap: () -> Unit,
-    onAvatarTap: () -> Unit
+    onAvatarTap: () -> Unit,
+    vehicleIndex: Int,
+    onVehicleChange: (Int) -> Unit,
+    onQuickBook: () -> Unit
 ) {
     val context = LocalContext.current
-    var vehicle by rememberSaveable { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     val zonePx = with(LocalDensity.current) { EdgeZone.toPx() }
 
@@ -215,11 +226,9 @@ private fun HomeContent(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            // top aur bottom padding ke andar hi edge blur ka area hai
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = EdgeZone, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 0: Header
             item {
                 EdgeFade(listState, 0, zonePx) {
                     Header(
@@ -232,14 +241,12 @@ private fun HomeContent(
                 }
             }
 
-            // 1: Hero card
             item {
                 EdgeFade(listState, 1, zonePx) {
                     HeroCard(enter = e2, onSearch = { context.say("Search jald aayega") })
                 }
             }
 
-            // 2: Vehicle selection
             item {
                 EdgeFade(listState, 2, zonePx) {
                     Row(
@@ -251,23 +258,21 @@ private fun HomeContent(
                         vehicles.forEachIndexed { index, v ->
                             VehicleCard(
                                 v = v,
-                                selected = vehicle == index,
+                                selected = vehicleIndex == index,
                                 modifier = Modifier.weight(1f),
-                                onClick = { vehicle = index }
+                                onClick = { onVehicleChange(index) }
                             )
                         }
                     }
                 }
             }
 
-            // 3: Offer banner
             item {
                 EdgeFade(listState, 3, zonePx) {
-                    OfferBanner(enter = e4, onView = { context.say("Offers jald aayenge") })
+                    OfferBanner(enter = e4, onQuickBook = onQuickBook)
                 }
             }
 
-            // 4: Recent places title
             item {
                 EdgeFade(listState, 4, zonePx) {
                     Row(
@@ -294,7 +299,6 @@ private fun HomeContent(
                 }
             }
 
-            // 5..7: Recent places
             recentPlaces.forEachIndexed { i, p ->
                 item {
                     EdgeFade(listState, 5 + i, zonePx) {
@@ -311,7 +315,6 @@ private fun HomeContent(
 }
 
 // ───────────────────────── Edge blur-fade ─────────────────────────
-/** Har item ko uske wrapper mein rakhta hai, jo scroll ke saath top/bottom edge par blur + fade karta hai. */
 @Composable
 private fun EdgeFade(state: LazyListState, index: Int, zonePx: Float, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().edgeFade(state, index, zonePx)) {
@@ -319,13 +322,7 @@ private fun EdgeFade(state: LazyListState, index: Int, zonePx: Float, content: @
     }
 }
 
-/**
- * Item viewport ke top ya bottom edge ke paas aata hai to:
- * - alpha kam hoti hai (fade)
- * - scale thoda chhota hota hai
- * - blur badhta hai (Android 12+)
- * Viewport ke beech mein item saaf dikhta hai.
- */
+/** Item viewport ke top ya bottom edge par aata hai to blur + fade hota hai. */
 private fun Modifier.edgeFade(state: LazyListState, index: Int, zonePx: Float): Modifier =
     graphicsLayer {
         val info = state.layoutInfo
@@ -335,7 +332,6 @@ private fun Modifier.edgeFade(state: LazyListState, index: Int, zonePx: Float): 
         val itemTop = item.offset.toFloat()
         val itemBottom = itemTop + item.size
 
-        // 0 = saaf, 1 = poora edge par
         val topT = ((viewTop + zonePx - itemTop) / zonePx).coerceIn(0f, 1f)
         val bottomT = ((itemBottom - (viewBottom - zonePx)) / zonePx).coerceIn(0f, 1f)
         val t = maxOf(topT, bottomT)
@@ -435,7 +431,7 @@ private fun HeroCard(enter: Animatable<Float, AnimationVector1D>, onSearch: () -
 }
 
 @Composable
-private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onView: () -> Unit) {
+private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onQuickBook: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -461,19 +457,21 @@ private fun OfferBanner(enter: Animatable<Float, AnimationVector1D>, onView: () 
             )
             Text("On your next 3 rides", fontSize = 12.sp, color = HomeGray, maxLines = 1)
         }
+        // Quick Book: violet pill, selected vehicle ke saath Book page par le jata hai
         Row(
             Modifier
                 .clip(RoundedCornerShape(50))
-                .background(Color.White)
-                .tapNoRipple(onView)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(PurpleMain)
+                .tapNoRipple(onQuickBook)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("View Offers", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = HomeDark)
+            Text("Quick Book", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 null,
-                tint = HomeDark,
+                tint = Color.White,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -640,21 +638,18 @@ private fun RoadPin(modifier: Modifier) {
         val w = size.width
         val h = size.height
 
-        // road
         val road = Path().apply {
             moveTo(0f, h * 0.92f)
             cubicTo(w * 0.35f, h * 0.7f, w * 0.55f, h * 1.0f, w, h * 0.78f)
         }
         drawPath(road, Color.White, style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round))
 
-        // glow ellipse
         drawOval(
             PurpleLight.copy(alpha = 0.35f),
             topLeft = Offset(w * 0.22f, h * 0.84f),
             size = Size(w * 0.56f, h * 0.12f)
         )
 
-        // pin
         val r = w * 0.27f
         val cx = w * 0.5f
         val cy = h * 0.33f
@@ -799,7 +794,7 @@ private fun ActionRow(text: String, icon: ImageVector, onClick: () -> Unit) {
 @Composable
 private fun rememberHomeEnter(delayMs: Int): Animatable<Float, AnimationVector1D> {
     val p = remember { Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         delay(delayMs.toLong())
         p.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
     }
