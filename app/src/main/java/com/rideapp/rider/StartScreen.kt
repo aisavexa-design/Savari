@@ -1,6 +1,7 @@
 package com.rideapp.rider
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
@@ -16,6 +17,10 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,10 +35,12 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -55,6 +62,7 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -175,6 +183,18 @@ fun StartScreen(
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
+    // Keyboard khula hai ya nahi
+    val density = LocalDensity.current
+    val imeOpen by remember {
+        derivedStateOf { WindowInsets.ime.getBottom(density) > 0 }
+    }
+    // 0f = normal, 1f = keyboard khula (top hissa chhup jayega)
+    val kb by animateFloatAsState(
+        targetValue = if (imeOpen) 1f else 0f,
+        animationSpec = tween(360, easing = FastOutSlowInEasing),
+        label = "keyboardProgress"
+    )
+
     fun submit() {
         if (phone.length == 10) {
             onContinue(phone)
@@ -207,53 +227,67 @@ fun StartScreen(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                // Skip
-                Box(
+                // Top hissa: Skip + heading + illustration.
+                // Keyboard khulne par ye fade-out hokar height kho deta hai,
+                // taaki card neeche aakar keyboard ke upar aa jaye.
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp, end = 18.dp),
-                    contentAlignment = Alignment.CenterEnd
+                        .weight((1f - kb).coerceAtLeast(0.001f))
+                        .graphicsLayer { alpha = 1f - kb }
                 ) {
-                    SkipButton(onSkip)
-                }
+                    // Skip
+                    if (kb < 1f) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, end = 18.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            SkipButton(onSkip)
+                        }
+                    }
 
-                // Heading
-                Column(Modifier.padding(start = 22.dp, top = 14.dp)) {
-                    BlurFadeIn(delayMs = 150) {
-                        Text("Ride Smart,", style = headingStyle(TextDark))
-                    }
-                    BlurFadeIn(delayMs = 350) {
-                        Text("Travel Easy", style = headingStyle(PinkMain))
-                    }
-                    BlurFadeIn(delayMs = 600, modifier = Modifier.padding(top = 8.dp)) {
-                        Text(
-                            "Book a bike, auto or cab\nin just a few taps",
-                            style = TextStyle(
-                                fontSize = 17.sp,
-                                lineHeight = 23.sp,
-                                color = TextGray,
-                                fontFamily = AppFont
+                    // Heading
+                    Column(Modifier.padding(start = 22.dp, top = 14.dp)) {
+                        BlurFadeIn(delayMs = 150) {
+                            Text("Ride Smart,", style = headingStyle(TextDark))
+                        }
+                        BlurFadeIn(delayMs = 350) {
+                            Text("Travel Easy", style = headingStyle(PinkMain))
+                        }
+                        BlurFadeIn(delayMs = 600, modifier = Modifier.padding(top = 8.dp)) {
+                            Text(
+                                "Book a bike, auto or cab\nin just a few taps",
+                                style = TextStyle(
+                                    fontSize = 17.sp,
+                                    lineHeight = 23.sp,
+                                    color = TextGray,
+                                    fontFamily = AppFont
+                                )
                             )
-                        )
+                        }
                     }
+
+                    // Illustration
+                    Illustration(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
                 }
 
-                // Illustration
-                Illustration(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
-
-                // Login card
+                // Login card (keyboard khulne par bhi Google/Apple/Facebook dikhenge)
                 LoginCard(
                     phone = phone,
                     onPhoneChange = { v -> phone = v.filter { it.isDigit() }.take(10) },
                     shakeX = { shake.value },
                     onContinue = ::submit,
-                    onSocial = onSocial
+                    onSocial = onSocial,
+                    imeOpen = imeOpen
                 )
-                Spacer(Modifier.height(46.dp))
+
+                Spacer(Modifier.height((46f * (1f - kb)).dp))
             }
         }
     }
@@ -601,7 +635,8 @@ private fun LoginCard(
     onPhoneChange: (String) -> Unit,
     shakeX: () -> Float,
     onContinue: () -> Unit,
-    onSocial: (String) -> Unit
+    onSocial: (String) -> Unit,
+    imeOpen: Boolean
 ) {
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -729,7 +764,7 @@ private fun LoginCard(
 
         Spacer(Modifier.height(14.dp))
 
-        // Social buttons
+        // Social buttons (keyboard ke saath bhi hamesha visible)
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center
@@ -741,19 +776,27 @@ private fun LoginCard(
             SocialButton(R.drawable.ic_facebook, 1600) { onSocial("facebook") }
         }
 
-        Spacer(Modifier.height(14.dp))
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .staggerIn(1700),
-            horizontalAlignment = Alignment.CenterHorizontally
+        // Terms: keyboard khulne par fade-out hokar chhup jayega
+        AnimatedVisibility(
+            visible = !imeOpen,
+            enter = fadeIn(tween(260)) + expandVertically(tween(260)),
+            exit = fadeOut(tween(200)) + shrinkVertically(tween(260))
         ) {
-            Text("By continuing, you agree to our", fontSize = 12.sp, color = TextGray)
-            Row {
-                Text("Terms of Service", fontSize = 12.sp, color = PinkMain)
-                Text(" & ", fontSize = 12.sp, color = TextGray)
-                Text("Privacy Policy", fontSize = 12.sp, color = PinkMain)
+            Column {
+                Spacer(Modifier.height(14.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .staggerIn(1700),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("By continuing, you agree to our", fontSize = 12.sp, color = TextGray)
+                    Row {
+                        Text("Terms of Service", fontSize = 12.sp, color = PinkMain)
+                        Text(" & ", fontSize = 12.sp, color = TextGray)
+                        Text("Privacy Policy", fontSize = 12.sp, color = PinkMain)
+                    }
+                }
             }
         }
     }
